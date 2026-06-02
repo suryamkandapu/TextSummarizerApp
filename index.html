@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>PRÉCIS — AI Text Summarizer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root{
+  --ink:#0e0d0b;
+  --ink2:#2a2825;
+  --ink3:#6b6760;
+  --ink4:#a09d98;
+  --paper:#f5f0e8;
+  --paper2:#ede8de;
+  --paper3:#e4ddd0;
+  --red:#c0392b;
+  --gold:#b8860b;
+  --rule:1px solid var(--ink2);
+  --rule-light:1px solid var(--paper3);
+}
+
+html{scroll-behavior:smooth}
+
+body{
+  font-family:'Instrument Sans',sans-serif;
+  background:var(--paper);
+  color:var(--ink);
+  min-height:100vh;
+  position:relative;
+  overflow-x:hidden;
+  cursor:crosshair;
+}
+
+/* noise texture overlay */
+body::before{
+  content:'';
+  position:fixed;inset:0;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  pointer-events:none;z-index:1000;opacity:0.5;
+}
+
+/* big decorative number */
+.deco-num{
+  position:fixed;
+  font-family:'Playfair Display',serif;
+  font-size:clamp(280px,35vw,520px);
+  font-weight:900;
+  color:transparent;
+  -webkit-text-stroke:1px var(--paper3);
+  top:-80px;right:-60px;
+  line-height:1;
+  pointer-events:none;
+  user-select:none;
+  z-index:0;
+  transition:opacity 0.5s;
+}
+
+/* scanning line animation */
+.scan{
+  position:fixed;top:0;left:0;width:100%;height:2px;
+  background:var(--red);
+  animation:scanDown 8s linear infinite;
+  opacity:0.15;z-index:999;pointer-events:none;
+}
+@keyframes scanDown{0%{top:-2px}100%{top:100vh}}
+
+/* layout */
+.page{
+  position:relative;z-index:1;
+  max-width:1100px;margin:0 auto;
+  padding:0 clamp(20px,5vw,64px);
+}
+
+/* masthead */
+.masthead{
+  border-bottom:3px solid var(--ink);
+  padding:28px 0 20px;
+  display:grid;
+  grid-template-columns:1fr auto 1fr;
+  align-items:end;
+  gap:16px;
+  animation:revealDown 0.7s cubic-bezier(0.22,1,0.36,1) both;
+}
+@keyframes revealDown{from{opacity:0;transform:translateY(-16px)}to{opacity:1;transform:translateY(0)}}
+
+.masthead-left{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:10px;letter-spacing:0.12em;text-transform:uppercase;
+  color:var(--ink3);line-height:1.8;
+}
+.masthead-center{text-align:center}
+.masthead-title{
+  font-family:'Playfair Display',serif;
+  font-size:clamp(3rem,7vw,5.5rem);
+  font-weight:900;
+  letter-spacing:-0.03em;
+  line-height:0.9;
+  color:var(--ink);
+}
+.masthead-title em{
+  font-style:italic;color:var(--red);
+}
+.masthead-subtitle{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:0.25em;text-transform:uppercase;
+  color:var(--ink4);margin-top:8px;
+}
+.masthead-right{
+  text-align:right;
+  font-family:'IBM Plex Mono',monospace;
+  font-size:10px;letter-spacing:0.08em;
+  color:var(--ink3);line-height:1.8;
+}
+
+/* issue bar */
+.issuebar{
+  border-bottom:var(--rule-light);
+  padding:8px 0;
+  display:flex;align-items:center;justify-content:space-between;
+  animation:revealDown 0.7s 0.1s cubic-bezier(0.22,1,0.36,1) both;
+}
+.issuebar span{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:0.15em;text-transform:uppercase;
+  color:var(--ink4);
+}
+.issuebar-dots{display:flex;gap:6px;align-items:center}
+.dot{width:4px;height:4px;border-radius:50%;background:var(--ink4)}
+.dot.red{background:var(--red);animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
+
+/* main editorial grid */
+.editorial{
+  display:grid;
+  grid-template-columns:1fr 2px 1fr;
+  gap:0 0;
+  padding:48px 0;
+  animation:fadeIn 0.8s 0.2s both;
+}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+
+.col-divider{
+  background:var(--ink2);
+  margin:0 40px;
+}
+
+/* left column — input */
+.col-left{padding-right:40px}
+.col-right{padding-left:40px}
+
+.col-label{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:0.25em;text-transform:uppercase;
+  color:var(--ink4);
+  margin-bottom:16px;
+  display:flex;align-items:center;gap:10px;
+}
+.col-label::after{content:'';flex:1;height:1px;background:var(--paper3)}
+
+.col-heading{
+  font-family:'Playfair Display',serif;
+  font-size:clamp(1.4rem,2.5vw,1.9rem);
+  font-weight:700;
+  line-height:1.2;
+  margin-bottom:20px;
+  color:var(--ink);
+}
+.col-heading em{font-style:italic;color:var(--red)}
+
+.body-text{
+  font-size:14px;line-height:1.8;
+  color:var(--ink3);
+  margin-bottom:24px;
+}
+
+/* textarea */
+.input-field-wrap{position:relative;margin-bottom:12px}
+
+textarea{
+  width:100%;min-height:220px;
+  background:var(--paper2);
+  border:var(--rule);
+  border-radius:0;
+  padding:18px;
+  font-family:'Instrument Sans',sans-serif;
+  font-size:14px;line-height:1.75;
+  color:var(--ink);
+  resize:vertical;
+  transition:background 0.2s,border-color 0.2s,box-shadow 0.2s;
+  outline:none;
+  appearance:none;
+}
+textarea::placeholder{color:var(--ink4);font-style:italic}
+textarea:focus{
+  background:var(--paper);
+  border-color:var(--ink);
+  box-shadow:4px 4px 0 var(--ink);
+}
+
+/* corner accents */
+.input-field-wrap::before,.input-field-wrap::after{
+  content:'';position:absolute;
+  width:12px;height:12px;
+  pointer-events:none;z-index:2;
+  transition:width 0.3s,height 0.3s;
+}
+.input-field-wrap::before{top:-2px;left:-2px;border-top:2px solid var(--red);border-left:2px solid var(--red)}
+.input-field-wrap::after{bottom:-2px;right:-2px;border-bottom:2px solid var(--red);border-right:2px solid var(--red)}
+.input-field-wrap:focus-within::before,
+.input-field-wrap:focus-within::after{width:24px;height:24px}
+
+.meta-row{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:24px;
+}
+.char-count{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:10px;letter-spacing:0.08em;
+  color:var(--ink4);
+  transition:color 0.2s;
+}
+.char-count.warn{color:var(--gold)}
+.char-count.over{color:var(--red)}
+.word-count{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:10px;letter-spacing:0.08em;
+  color:var(--ink4);
+}
+
+/* submit button */
+.btn-submit{
+  width:100%;
+  background:var(--ink);
+  color:var(--paper);
+  border:none;
+  border-radius:0;
+  padding:18px 24px;
+  font-family:'Playfair Display',serif;
+  font-size:1.1rem;
+  font-weight:700;
+  font-style:italic;
+  letter-spacing:0.02em;
+  cursor:crosshair;
+  position:relative;overflow:hidden;
+  transition:background 0.2s,transform 0.1s,box-shadow 0.2s;
+  display:flex;align-items:center;justify-content:center;gap:12px;
+}
+.btn-submit:hover:not(:disabled){
+  background:var(--red);
+  box-shadow:6px 6px 0 var(--ink2);
+  transform:translate(-2px,-2px);
+}
+.btn-submit:active:not(:disabled){
+  transform:translate(0,0);
+  box-shadow:none;
+}
+.btn-submit:disabled{opacity:0.5;cursor:not-allowed}
+
+/* wipe animation on button */
+.btn-submit::after{
+  content:'';position:absolute;
+  top:0;left:-100%;width:100%;height:100%;
+  background:rgba(255,255,255,0.06);
+  transition:left 0.4s ease;
+}
+.btn-submit:hover::after{left:100%}
+
+/* spinner */
+.spinner{
+  width:16px;height:16px;
+  border:2px solid rgba(245,240,232,0.3);
+  border-top-color:var(--paper);
+  border-radius:50%;
+  animation:spin 0.7s linear infinite;
+  display:none;flex-shrink:0;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.is-loading .spinner{display:block}
+.is-loading .btn-label{display:none}
+
+/* right column — output */
+.output-placeholder{
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  min-height:300px;
+  border:1px dashed var(--paper3);
+  position:relative;
+}
+.placeholder-label{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:10px;letter-spacing:0.2em;text-transform:uppercase;
+  color:var(--paper3);
+  writing-mode:vertical-rl;
+  text-orientation:mixed;
+  transform:rotate(180deg);
+  position:absolute;right:16px;top:50%;transform:translateY(-50%) rotate(180deg);
+}
+.placeholder-num{
+  font-family:'Playfair Display',serif;
+  font-size:clamp(5rem,10vw,9rem);
+  font-weight:900;
+  color:var(--paper2);
+  line-height:1;
+  user-select:none;
+}
+
+/* output result */
+.output-result{display:none}
+.output-result.visible{
+  display:block;
+  animation:revealResult 0.6s cubic-bezier(0.22,1,0.36,1) both;
+}
+@keyframes revealResult{
+  from{opacity:0;transform:translateY(12px)}
+  to{opacity:1;transform:translateY(0)}
+}
+
+.summary-meta{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:20px;padding-bottom:14px;
+  border-bottom:var(--rule);
+}
+.summary-tag{
+  display:inline-flex;align-items:center;gap:6px;
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:0.2em;text-transform:uppercase;
+  color:var(--paper);
+  background:var(--ink);
+  padding:4px 10px;
+}
+.summary-tag .live-dot{
+  width:5px;height:5px;border-radius:50%;
+  background:var(--red);
+  animation:pulse 1.5s infinite;
+}
+
+.copy-btn{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:0.15em;text-transform:uppercase;
+  color:var(--ink3);
+  background:none;border:var(--rule-light);
+  padding:5px 12px;cursor:crosshair;
+  transition:all 0.2s;
+}
+.copy-btn:hover{border-color:var(--ink);color:var(--ink);background:var(--paper2)}
+.copy-btn.copied{border-color:var(--red);color:var(--red)}
+
+#summary-text{
+  font-family:'Instrument Sans',sans-serif;
+  font-size:15px;line-height:1.9;
+  color:var(--ink2);
+  white-space:pre-wrap;
+}
+
+/* drop cap on summary */
+#summary-text::first-letter{
+  font-family:'Playfair Display',serif;
+  font-size:3.8em;font-weight:900;
+  float:left;line-height:0.75;
+  margin:6px 10px 0 0;
+  color:var(--ink);
+}
+
+/* shimmer */
+.shimmer-lines{display:none;flex-direction:column;gap:12px}
+.shimmer-lines.active{display:flex}
+.shim{
+  height:13px;border-radius:0;
+  background:linear-gradient(90deg,var(--paper2) 25%,var(--paper3) 50%,var(--paper2) 75%);
+  background-size:400% 100%;
+  animation:shim 1.3s ease infinite;
+}
+@keyframes shim{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.shim:nth-child(2){width:91%}
+.shim:nth-child(3){width:78%}
+.shim:nth-child(4){width:85%}
+.shim:nth-child(5){width:60%}
+
+/* footer bar */
+.footbar{
+  border-top:3px solid var(--ink);
+  padding:18px 0;
+  display:flex;align-items:center;justify-content:space-between;
+  animation:revealDown 0.7s 0.4s both;
+}
+.footbar-left{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:0.15em;text-transform:uppercase;
+  color:var(--ink4);
+}
+.footbar-center{
+  font-family:'Playfair Display',serif;
+  font-size:1.1rem;font-style:italic;
+  color:var(--ink3);
+}
+.footbar-right{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:9px;letter-spacing:0.12em;text-transform:uppercase;
+  color:var(--ink4);
+  text-align:right;
+}
+
+/* toast */
+.toast{
+  position:fixed;bottom:32px;right:32px;
+  background:var(--ink);color:var(--paper);
+  font-family:'IBM Plex Mono',monospace;
+  font-size:10px;letter-spacing:0.12em;text-transform:uppercase;
+  padding:12px 20px;
+  border-left:3px solid var(--red);
+  opacity:0;transform:translateX(20px);
+  transition:all 0.3s cubic-bezier(0.22,1,0.36,1);
+  pointer-events:none;z-index:9999;
+}
+.toast.show{opacity:1;transform:translateX(0)}
+
+/* responsive */
+@media(max-width:760px){
+  .masthead{grid-template-columns:1fr;gap:12px;text-align:center}
+  .masthead-left,.masthead-right{display:none}
+  .editorial{grid-template-columns:1fr;gap:40px}
+  .col-divider{height:1px;width:100%;margin:0}
+  .col-left{padding-right:0}
+  .col-right{padding-left:0}
+  .deco-num{font-size:200px}
+}
+@media(max-width:480px){
+  .issuebar-meta{display:none}
+}
+</style>
+</head>
+<body>
+
+<div class="scan"></div>
+<div class="deco-num" aria-hidden="true">Σ</div>
+
+<div class="page">
+
+  <!-- masthead -->
+  <header class="masthead">
+    <div class="masthead-left">
+      Vol. I &nbsp;·&nbsp; No. 1<br>
+      Est. MMXXIV<br>
+      AI Edition
+    </div>
+    <div class="masthead-center">
+      <div class="masthead-title">PRÉ<em>CIS</em></div>
+      <div class="masthead-subtitle">The Intelligent Summarization Engine</div>
+    </div>
+    <div class="masthead-right">
+      Powered by<br>
+      Hugging Face<br>
+      Transformers
+    </div>
+  </header>
+
+  <!-- issue bar -->
+  <div class="issuebar">
+    <span class="issuebar-meta">Wednesday, June 2026</span>
+    <div class="issuebar-dots">
+      <div class="dot red"></div>
+      <div class="dot"></div>
+      <div class="dot"></div>
+    </div>
+    <span>FastAPI · NLP · Transformer</span>
+  </div>
+
+  <!-- editorial layout -->
+  <main class="editorial">
+
+    <!-- input col -->
+    <div class="col-left">
+      <div class="col-label">§ 001 — Input</div>
+      <h2 class="col-heading">Submit your <em>text</em> for distillation</h2>
+      <p class="body-text">Paste any article, essay, report, or document. The engine reduces it to its essential argument — precise, faithful, immediate.</p>
+
+      <div class="input-field-wrap">
+        <textarea
+          id="dialogue-input"
+          placeholder="Begin pasting your content here…"
+          maxlength="10000"
+          spellcheck="true"
+        ></textarea>
+      </div>
+
+      <div class="meta-row">
+        <span class="char-count" id="char-count">0 / 10,000 chars</span>
+        <span class="word-count" id="word-count">0 words</span>
+      </div>
+
+      <button class="btn-submit" id="summarize-btn" type="button">
+        <div class="spinner" id="spinner"></div>
+        <span class="btn-label" id="btn-label">Distil →</span>
+      </button>
+    </div>
+
+    <div class="col-divider" role="separator"></div>
+
+    <!-- output col -->
+    <div class="col-right">
+      <div class="col-label">§ 002 — Output</div>
+      <h2 class="col-heading">Your <em>précis</em> appears here</h2>
+
+      <div class="output-placeholder" id="output-placeholder">
+        <div class="placeholder-num" aria-hidden="true">∅</div>
+        <span class="placeholder-label">Awaiting input</span>
+      </div>
+
+      <div class="shimmer-lines" id="shimmer">
+        <div class="shim"></div>
+        <div class="shim"></div>
+        <div class="shim"></div>
+        <div class="shim"></div>
+        <div class="shim"></div>
+      </div>
+
+      <div class="output-result" id="output-result">
+        <div class="summary-meta">
+          <div class="summary-tag">
+            <span class="live-dot"></span>
+            Summary Generated
+          </div>
+          <button class="copy-btn" id="copy-btn" type="button">Copy Text</button>
+        </div>
+        <p id="summary-text"></p>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- footer -->
+  <footer class="footbar">
+    <span class="footbar-left">FastAPI Backend</span>
+    <span class="footbar-center">précis — the art of brevity</span>
+    <span class="footbar-right">Hugging Face Transformers</span>
+  </footer>
+
+</div>
+
+<div class="toast" id="toast">✓ Copied to clipboard</div>
+
+<script>
+(function(){
+  const ta      = document.getElementById('dialogue-input');
+  const charEl  = document.getElementById('char-count');
+  const wordEl  = document.getElementById('word-count');
+  const btn     = document.getElementById('summarize-btn');
+  const spinner = document.getElementById('spinner');
+  const btnLbl  = document.getElementById('btn-label');
+  const shimmer = document.getElementById('shimmer');
+  const placeholder = document.getElementById('output-placeholder');
+  const result  = document.getElementById('output-result');
+  const sumText = document.getElementById('summary-text');
+  const copyBtn = document.getElementById('copy-btn');
+  const toast   = document.getElementById('toast');
+
+  /* live counters */
+  ta.addEventListener('input',()=>{
+    const n = ta.value.length;
+    const w = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0;
+    charEl.textContent = `${n.toLocaleString()} / 10,000 chars`;
+    charEl.className = 'char-count'+(n>9000?' over':n>7000?' warn':'');
+    wordEl.textContent = `${w.toLocaleString()} word${w!==1?'s':''}`;
+  });
+
+  /* loading state */
+  function setLoading(on){
+    btn.disabled = on;
+    btn.classList.toggle('is-loading', on);
+    spinner.style.display = on ? 'block' : 'none';
+    btnLbl.style.display  = on ? 'none'  : 'inline';
+    shimmer.classList.toggle('active', on);
+    if(on){
+      placeholder.style.display = 'none';
+      result.classList.remove('visible');
+    }
+  }
+
+  /* submit */
+  btn.addEventListener('click', async ()=>{
+    const dialogue = ta.value.trim();
+    if(!dialogue) return;
+
+    setLoading(true);
+
+    try{
+      const resp = await fetch('/summarize/',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({dialogue})
+      });
+      if(!resp.ok) throw new Error(`Server error: ${resp.status}`);
+      const data = await resp.json();
+      sumText.textContent = data.summary || 'No summary returned.';
+    }catch(err){
+      sumText.textContent = `Error: ${err.message}`;
+    }finally{
+      setLoading(false);
+      shimmer.classList.remove('active');
+      result.classList.remove('visible');
+      void result.offsetWidth;
+      result.classList.add('visible');
+    }
+  });
+
+  /* copy */
+  copyBtn.addEventListener('click',()=>{
+    const txt = sumText.textContent;
+    if(!txt) return;
+    navigator.clipboard.writeText(txt).then(()=>{
+      copyBtn.textContent = 'Copied ✓';
+      copyBtn.classList.add('copied');
+      toast.classList.add('show');
+      setTimeout(()=>{
+        copyBtn.textContent = 'Copy Text';
+        copyBtn.classList.remove('copied');
+        toast.classList.remove('show');
+      }, 2400);
+    });
+  });
+
+  /* cursor flair on big Σ */
+  document.addEventListener('mousemove',(e)=>{
+    const n = document.querySelector('.deco-num');
+    const x = (e.clientX/window.innerWidth - 0.5)*12;
+    const y = (e.clientY/window.innerHeight - 0.5)*8;
+    n.style.transform = `translate(${x}px,${y}px)`;
+  });
+
+})();
+</script>
+</body>
+</html>
